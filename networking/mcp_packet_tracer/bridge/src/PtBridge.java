@@ -29,7 +29,7 @@ public class PtBridge {
     private static final String DEFAULT_HOST = "127.0.0.1";
     private static final int DEFAULT_PORT = 39000;
     private static final String APP_ID = "com.jorge.ptmcp";
-    private static final String APP_SECRET = "pt-mcp-local-key-2026";
+    private static final String DEFAULT_IPC_KEY = "pt-mcp-local-key-2026";
 
     public static void main(String[] args) {
         silenceSdkLogs();
@@ -40,13 +40,14 @@ public class PtBridge {
 
         String host = envOrDefault("PT_HOST", DEFAULT_HOST);
         String envPort = System.getenv("PT_PORT");
+        String ipcKey = envOrDefault("PT_APP_SECRET", DEFAULT_IPC_KEY);
         String cmd = args[0];
 
         PacketTracerSession session = null;
         try {
             ConnectionNegotiationProperties props = OptionsManager.getInstance().getConnectOpts();
             props.setAuthenticationApplication(APP_ID);
-            props.setAuthenticationSecret(APP_SECRET);
+            props.setAuthenticationSecret(ipcKey);
 
             if (envPort != null && !envPort.isEmpty()) {
                 session = PacketTracerSessionFactoryImpl.getInstance().openSession(host, Integer.parseInt(envPort), props);
