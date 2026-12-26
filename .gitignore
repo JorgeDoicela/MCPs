@@ -1,0 +1,28 @@
+# Secretos y variables de entorno (NUNCA versionar)
+.env
+.env.*
+!.env.example
+*client_secret*.json
+*credentials*.json
+*service_account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Entornos virtuales y caché Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Build / Logs / SO
+node_modules/
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db

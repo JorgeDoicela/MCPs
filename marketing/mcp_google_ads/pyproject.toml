@@ -1,0 +1,10 @@
+[project]
+name = "mcp-google-ads"
+version = "0.1.0"
+description = "Servidor MCP local soberano para Google Ads API (REST v19)"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0",
+    "mcp>=1.6.0",
+    "python-dotenv>=1.0.1",
+]
