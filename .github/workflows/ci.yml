@@ -1,0 +1,40 @@
+name: CI — MCPs Security & Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  security-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Security audit — block tracked .env files
+        run: |
+          if git ls-tree -r --name-only HEAD | grep -E '(^|/)\.env($|\.(?!example))'; then
+            echo "ERROR: Archivo .env real versionado en Git."
+            exit 1
+          fi
+
+      - name: Security audit — scan for leaked tokens
+        run: |
+          if git grep -n -E 'EAAV|EAAG|AIza|GOCSPX-|ghp_|github_pat_|sk-' HEAD -- ':!*.jar' ':!*.class' ':!*.pta' ':!uv.lock' ':!SECURITY.md' ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Posible secreto detectado en el historial de Git."
+            exit 1
+          fi
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest httpx python-dotenv mcp
+
+      - name: Run unit tests
+        run: pytest -v tests

@@ -33,7 +33,12 @@ Cuando el perfil de TikTok pertenece a un cliente y tú administras la pauta des
 * TikTok Ads suele exigir un presupuesto diario mínimo por grupo de anuncios (habitualmente `$20 USD` en cuentas estándar).
 * Debes pasar `location_ids` explícitos de TikTok Ads en `tiktok_create_adgroup`.
 
-## 5. Registro en `mcp_config.json`
+## 5. Operación Multi-Cliente e Integración con `delivery_manifest.json`
+
+* **Multi-cliente:** crea `.env.<client_id>` junto a `.env` (bloqueado por `.gitignore`) y pasa `client_id` en cualquier herramienta. Usa `tiktok_list_profiles()` para verificar perfiles locales sin exponer secretos.
+* **Subida desde `video_pipeline`:** `tiktok_upload_from_manifest(manifest_path, target_id="tiktok", client_id="...")` verifica `client_id`, plataforma `tiktok`, `preflight_passed` y `sha256` antes de subir el MP4.
+
+## 6. Registro en `mcp_config.json`
 
 ```json
 "tiktok_ads": {

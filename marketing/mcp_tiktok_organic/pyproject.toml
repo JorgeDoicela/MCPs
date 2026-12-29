@@ -1,0 +1,10 @@
+[project]
+name = "mcp-tiktok-organic"
+version = "0.1.0"
+description = "Servidor MCP local soberano para TikTok Content Posting API v2 (subida segura a Inbox/Borradores)"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0",
+    "mcp>=1.6.0",
+    "python-dotenv>=1.0.1",
+]

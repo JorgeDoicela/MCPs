@@ -1,0 +1,10 @@
+[project]
+name = "mcp-google-business-profile"
+version = "0.1.0"
+description = "Servidor MCP local soberano para Google Business Profile API (Local Posts y medios)"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0",
+    "mcp>=1.6.0",
+    "python-dotenv>=1.0.1",
+]

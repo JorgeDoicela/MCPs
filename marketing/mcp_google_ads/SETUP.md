@@ -32,7 +32,12 @@ uv sync
 * Toda campaña creada con `google_ads_create_search_campaign` se guarda en estado `PAUSED` y aplica radio geográfico exacto (`proximity` en kilómetros) con `positiveGeoTargetType: PRESENCE`.
 * Los anuncios adaptables de búsqueda (`google_ads_create_ad_group_with_keywords`) requieren al menos 3 titulares (máximo 30 caracteres) y 2 descripciones (máximo 90 caracteres).
 
-## 4. Registro en `mcp_config.json`
+## 4. Operación Multi-Cliente, Assets de Imagen e Integración con `delivery_manifest.json`
+
+* **Multi-cliente:** crea `.env.<client_id>` junto a `.env` (bloqueado por `.gitignore`) y pasa `client_id` en las herramientas; la caché OAuth2 se mantiene estrictamente aislada por cliente. Usa `google_ads_list_profiles()` para listar perfiles disponibles.
+* **Creatividades de imagen:** `google_ads_upload_image_asset` y `google_ads_upload_from_manifest` suben assets `IMAGE_PNG`/`IMAGE_JPEG` (Display / Performance Max) validando `client_id`, plataforma `google` y `sha256`.
+
+## 5. Registro en `mcp_config.json`
 
 ```json
 "google_ads": {

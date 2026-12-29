@@ -44,7 +44,12 @@ uv sync
 | `(#100) Param instagram_actor_id must be a valid Instagram account id` | En v22.0 las cuentas profesionales de Instagram usan `instagram_user_id` dentro de `object_story_spec`. | Ya gestionado automáticamente por `meta_create_video_ad`. |
 | `(#2923012)` (*Cuenta de WhatsApp Business obligatoria*) | El destino es chat de WhatsApp, pero el número seleccionado es personal o de prueba. | Usa un número verificado en WhatsApp Business o dirige el anuncio a sitio web (`LANDING_PAGE_VIEWS`). |
 
-## 4. Registro en `mcp_config.json`
+## 4. Operación Multi-Cliente e Integración con `delivery_manifest.json`
+
+* **Multi-cliente:** crea `.env.<client_id>` junto a `.env` (ej. `.env.cliente_acme`, bloqueado por `.gitignore`) y pasa `client_id="cliente_acme"` en cualquier herramienta. Usa `meta_list_profiles()` para listar perfiles locales sin exponer secretos.
+* **Subida desde `video_pipeline`:** `meta_upload_from_manifest(manifest_path, target_id="instagram_reels", client_id="cliente_acme")` valida versión `1.0`, coincidencia de `client_id`, `allowed_platforms=("instagram", "facebook")` y `sha256` antes de subir video/imagen y portada.
+
+## 5. Registro en `mcp_config.json`
 
 ```json
 "meta_ads": {
