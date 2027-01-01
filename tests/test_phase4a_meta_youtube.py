@@ -117,7 +117,9 @@ def test_meta_organic_fb_draft_and_ig_optional_staging(tmp_path: Path, monkeypat
         tmp_path / "fb", client_id="acme", target_id="facebook_feed", platform="facebook"
     )
     fb_res = asyncio.run(
-        mod.meta_organic_draft_from_manifest(str(fb_manifest), target_id="facebook_feed", client_id="acme")
+        mod.meta_organic_draft_from_manifest(
+            str(fb_manifest), target_id="facebook_feed", client_id="acme"
+        )
     )
     assert fb_res["published"] is False
     assert fb_res["result"]["id"] == "fb_vid_1"
@@ -127,7 +129,9 @@ def test_meta_organic_fb_draft_and_ig_optional_staging(tmp_path: Path, monkeypat
         tmp_path / "ig", client_id="acme", target_id="instagram_reels", platform="instagram"
     )
     ig_res = asyncio.run(
-        mod.meta_organic_draft_from_manifest(str(ig_manifest), target_id="instagram_reels", client_id="acme")
+        mod.meta_organic_draft_from_manifest(
+            str(ig_manifest), target_id="instagram_reels", client_id="acme"
+        )
     )
     assert ig_res["published"] is False
     assert ig_res["container"]["container_id"] == "ig_container_99"
@@ -145,7 +149,9 @@ def test_meta_organic_ig_rejects_local_file_without_staging(tmp_path: Path, monk
     local_img.write_bytes(b"jpg-bytes")
 
     with pytest.raises(ValueError, match="META_STAGING_DIR"):
-        asyncio.run(mod.ig_create_media_container(str(local_img), media_type="IMAGE", client_id="acme"))
+        asyncio.run(
+            mod.ig_create_media_container(str(local_img), media_type="IMAGE", client_id="acme")
+        )
 
 
 def test_youtube_resumable_upload_private_and_thumbnail_cap(tmp_path: Path, monkeypatch) -> None:
@@ -166,12 +172,21 @@ def test_youtube_resumable_upload_private_and_thumbnail_cap(tmp_path: Path, monk
             assert body["status"]["privacyStatus"] == "private"
             return httpx.Response(
                 200,
-                headers={"Location": "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=sess_1"},
+                headers={
+                    "Location": "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=sess_1"
+                },
             )
         if request.method == "PUT" and "upload_id=sess_1" in str(request.url):
-            return httpx.Response(200, json={"id": "yt_vid_777", "status": {"privacyStatus": "private"}})
+            return httpx.Response(
+                200, json={"id": "yt_vid_777", "status": {"privacyStatus": "private"}}
+            )
         if "thumbnails/set" in str(request.url):
-            return httpx.Response(200, json={"items": [{"default": {"url": "https://i.ytimg.com/vi/yt_vid_777/default.jpg"}}]})
+            return httpx.Response(
+                200,
+                json={
+                    "items": [{"default": {"url": "https://i.ytimg.com/vi/yt_vid_777/default.jpg"}}]
+                },
+            )
         return httpx.Response(200, json={"ok": True})
 
     monkeypatch.setattr(yt_mod, "_HTTP_TRANSPORT", httpx.MockTransport(handler))
@@ -191,7 +206,9 @@ def test_youtube_resumable_upload_private_and_thumbnail_cap(tmp_path: Path, monk
         asyncio.run(yt_mod.youtube_set_thumbnail("yt_vid_777", str(huge_thumb), client_id="acme"))
 
 
-def test_meta_organic_carousel_draft_from_manifest_and_safe_staging_url(tmp_path: Path, monkeypatch) -> None:
+def test_meta_organic_carousel_draft_from_manifest_and_safe_staging_url(
+    tmp_path: Path, monkeypatch
+) -> None:
     mod = _load_server("marketing/mcp_meta_organic/server.py", "test_meta_organic_car")
     staging_dir = tmp_path / "staging"
     (tmp_path / ".env.acme").write_text(

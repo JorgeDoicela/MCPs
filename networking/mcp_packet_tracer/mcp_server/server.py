@@ -8,7 +8,7 @@ from typing import Any
 BASE_DIR = Path(__file__).resolve().parent.parent
 BRIDGE_OUT = BASE_DIR / "bridge" / "out"
 LIB_DIR = BASE_DIR / "lib"
-CLASSPATH = f"{BRIDGE_OUT};{LIB_DIR}/*"
+CLASSPATH = f"{BRIDGE_OUT}{os.pathsep}{LIB_DIR}/*"
 PROTOCOL_VERSION = "2024-11-05"
 
 TOOLS = [
@@ -28,7 +28,10 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "device_name": {"type": "string", "description": "Nombre del dispositivo en Packet Tracer (ej. Router0, R1, PC0)."}
+                "device_name": {
+                    "type": "string",
+                    "description": "Nombre del dispositivo en Packet Tracer (ej. Router0, R1, PC0).",
+                }
             },
             "required": ["device_name"],
             "additionalProperties": False,
@@ -53,9 +56,20 @@ TOOLS = [
                     "type": "string",
                     "description": "Modelo exacto en Packet Tracer (ej. 2911, 1941, 2960-24TT, 3560-24PS, PC-PT, Server-PT, Laptop-PT).",
                 },
-                "x": {"type": "number", "description": "Coordenada X en el canvas lógico.", "default": 150},
-                "y": {"type": "number", "description": "Coordenada Y en el canvas lógico.", "default": 150},
-                "name": {"type": "string", "description": "Nombre opcional para renombrar el dispositivo tras crearlo."},
+                "x": {
+                    "type": "number",
+                    "description": "Coordenada X en el canvas lógico.",
+                    "default": 150,
+                },
+                "y": {
+                    "type": "number",
+                    "description": "Coordenada Y en el canvas lógico.",
+                    "default": 150,
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Nombre opcional para renombrar el dispositivo tras crearlo.",
+                },
             },
             "required": ["device_type", "model"],
             "additionalProperties": False,
@@ -67,7 +81,10 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "device_name": {"type": "string", "description": "Nombre del dispositivo a eliminar."}
+                "device_name": {
+                    "type": "string",
+                    "description": "Nombre del dispositivo a eliminar.",
+                }
             },
             "required": ["device_name"],
             "additionalProperties": False,
@@ -80,7 +97,10 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "dev1": {"type": "string", "description": "Nombre del primer dispositivo."},
-                "port1": {"type": "string", "description": "Puerto del primer dispositivo (ej. GigabitEthernet0/0, FastEthernet0)."},
+                "port1": {
+                    "type": "string",
+                    "description": "Puerto del primer dispositivo (ej. GigabitEthernet0/0, FastEthernet0).",
+                },
                 "dev2": {"type": "string", "description": "Nombre del segundo dispositivo."},
                 "port2": {"type": "string", "description": "Puerto del segundo dispositivo."},
                 "connect_type": {
@@ -125,7 +145,10 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "device_name": {"type": "string", "description": "Nombre del dispositivo (router o switch)."},
+                "device_name": {
+                    "type": "string",
+                    "description": "Nombre del dispositivo (router o switch).",
+                },
                 "commands": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -144,7 +167,10 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "device_name": {"type": "string", "description": "Nombre del dispositivo."},
-                "port_name": {"type": "string", "description": "Nombre del puerto (ej. FastEthernet0, GigabitEthernet0/0)."},
+                "port_name": {
+                    "type": "string",
+                    "description": "Nombre del puerto (ej. FastEthernet0, GigabitEthernet0/0).",
+                },
                 "ip": {"type": "string", "description": "Dirección IPv4."},
                 "mask": {"type": "string", "description": "Máscara de subred (ej. 255.255.255.0)."},
             },
@@ -158,7 +184,10 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Ruta absoluta opcional para guardar como .pkt."}
+                "path": {
+                    "type": "string",
+                    "description": "Ruta absoluta opcional para guardar como .pkt.",
+                }
             },
             "additionalProperties": False,
         },
@@ -170,6 +199,7 @@ def run_bridge(bridge_args: list[str]) -> dict[str, Any]:
     cmd = ["java", "-cp", CLASSPATH, "PtBridge", *bridge_args]
     proc = subprocess.run(
         cmd,
+        check=False,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -216,14 +246,16 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "pt_remove_device":
         return run_bridge(["remove-device", args["device_name"]])
     if name == "pt_add_link":
-        return run_bridge([
-            "add-link",
-            args["dev1"],
-            args["port1"],
-            args["dev2"],
-            args["port2"],
-            args.get("connect_type", "AUTO"),
-        ])
+        return run_bridge(
+            [
+                "add-link",
+                args["dev1"],
+                args["port1"],
+                args["dev2"],
+                args["port2"],
+                args.get("connect_type", "AUTO"),
+            ]
+        )
     if name == "pt_auto_connect":
         return run_bridge(["auto-connect", args["dev1"], args["dev2"]])
     if name == "pt_remove_link":
@@ -231,7 +263,9 @@ def call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name == "pt_send_cli":
         return run_bridge(["send-cli", args["device_name"], *args["commands"]])
     if name == "pt_set_port_ip":
-        return run_bridge(["set-port-ip", args["device_name"], args["port_name"], args["ip"], args["mask"]])
+        return run_bridge(
+            ["set-port-ip", args["device_name"], args["port_name"], args["ip"], args["mask"]]
+        )
     if name == "pt_save_file":
         b_args = ["save-file"]
         if args.get("path"):
@@ -286,7 +320,9 @@ def handle_message(msg: dict[str, Any]) -> None:
             send_response(
                 msg_id,
                 {
-                    "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}],
+                    "content": [
+                        {"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}
+                    ],
                     "isError": is_err,
                 },
             )
@@ -294,7 +330,9 @@ def handle_message(msg: dict[str, Any]) -> None:
             send_response(
                 msg_id,
                 {
-                    "content": [{"type": "text", "text": json.dumps({"ok": False, "error": str(exc)})}],
+                    "content": [
+                        {"type": "text", "text": json.dumps({"ok": False, "error": str(exc)})}
+                    ],
                     "isError": True,
                 },
             )

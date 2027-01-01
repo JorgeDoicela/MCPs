@@ -16,8 +16,12 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    build_profiles_summary,
+    parse_json_response,
+    require_env_value,
+)
 from shared.mcp_common import (  # noqa: E402
-    list_client_profiles,
     load_and_verify_manifest_carousel,
     load_and_verify_manifest_deliverable,
     load_profile_env,
@@ -39,40 +43,44 @@ def _graph_base(env: dict[str, str], *, video_host: bool = False) -> str:
 
 
 def _get_token(env: dict[str, str], client_id: str | None = None) -> str:
-    token = env.get("META_ACCESS_TOKEN", "").strip()
-    if not token:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"META_ACCESS_TOKEN no configurado en {BASE_DIR / label}.")
-    return token
+    return require_env_value(env, "META_ACCESS_TOKEN", base_dir=BASE_DIR, client_id=client_id)
 
 
-def _resolve_page_id(page_id: str | None, *, env: dict[str, str], client_id: str | None = None) -> str:
-    pid = (page_id or env.get("META_PAGE_ID", "")).strip()
-    if not pid:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"page_id requerido (o configura META_PAGE_ID en {BASE_DIR / label}).")
-    return pid
+def _resolve_page_id(
+    page_id: str | None, *, env: dict[str, str], client_id: str | None = None
+) -> str:
+    return require_env_value(
+        env,
+        "META_PAGE_ID",
+        base_dir=BASE_DIR,
+        client_id=client_id,
+        override=page_id,
+        param_name="page_id",
+    )
 
 
 def _resolve_ig_user_id(
     ig_user_id: str | None, *, env: dict[str, str], client_id: str | None = None
 ) -> str:
-    uid = (ig_user_id or env.get("META_IG_USER_ID", "")).strip()
-    if not uid:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"ig_user_id requerido (o configura META_IG_USER_ID en {BASE_DIR / label}).")
-    return uid
+    return require_env_value(
+        env,
+        "META_IG_USER_ID",
+        base_dir=BASE_DIR,
+        client_id=client_id,
+        override=ig_user_id,
+        param_name="ig_user_id",
+    )
 
 
-def _resolve_public_media_url(
-    media_url_or_path: str, *, env: dict[str, str]
-) -> str:
+def _resolve_public_media_url(media_url_or_path: str, *, env: dict[str, str]) -> str:
     """Retorna URL HTTPS directa o usa el adaptador opcional de staging local si está configurado."""
     raw = media_url_or_path.strip()
     if raw.startswith("https://"):
         return raw
     if raw.startswith("http://"):
-        raise ValueError("Instagram Graph API requiere estrictamente URLs HTTPS públicas (no http://).")
+        raise ValueError(
+            "Instagram Graph API requiere estrictamente URLs HTTPS públicas (no http://)."
+        )
 
     local_file = Path(raw)
     if not local_file.is_file():
@@ -122,10 +130,7 @@ async def _graph_request(
             data=data,
             files=files,
         )
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
 
     if resp.status_code >= 400 or "error" in payload:
         err = payload.get("error", payload)
@@ -138,10 +143,7 @@ async def _graph_request(
 @mcp.tool()
 async def meta_organic_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()
@@ -157,7 +159,9 @@ async def meta_organic_account_summary(
         "GET",
         pid,
         client_id=client_id,
-        params={"fields": "id,name,fan_count,instagram_business_account{id,username,followers_count}"},
+        params={
+            "fields": "id,name,fan_count,instagram_business_account{id,username,followers_count}"
+        },
     )
     ig_id = (ig_user_id or env.get("META_IG_USER_ID", "")).strip()
     ig_info = None

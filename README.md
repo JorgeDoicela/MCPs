@@ -1,65 +1,102 @@
 # MCPs — Colección Modular de Servidores MCP Locales
 
-Repositorio centralizado de servidores Model Context Protocol (MCP) 100% locales, sin intermediarios SaaS, con aislamiento multi-cliente mediante `.env.<client_id>` y consumo validado de `delivery_manifest.json` v1.0 generado por `video_pipeline`.
+Repositorio centralizado de servidores Model Context Protocol (MCP) locales, organizados por dominio funcional, con aislamiento multi-cliente mediante `.env.<client_id>` y consumo validado de `delivery_manifest.json` v1.0 generado por `video_pipeline`.
 
-## Estructura Actual
+---
 
-```text
-MCPs/
-├── .github/workflows/ci.yml              # CI automático: pytest + auditoría de secretos SECURITY.md
-├── .gitignore                            # Bloqueo estricto de secretos (.env, .env.*, keys)
-├── LICENSE                               # MIT
-├── SECURITY.md                           # Estándar obligatorio de seguridad para todos los MCPs
-├── README.md                             # Índice general y despliegue
-├── shared/
-│   └── mcp_common.py                     # Aislamiento multi-cliente (.env.<client_id>) + validador SHA-256 de delivery_manifest.json
-├── marketing/
-│   ├── mcp_meta_ads/                     # Meta Marketing API v22.0 (PAUSED por defecto)
-│   ├── mcp_meta_organic/                 # Facebook Pages + Instagram Graph (borradores/contenedores + staging opcional)
-│   ├── mcp_google_ads/                   # Google Ads API v19 + GAQL + Image Assets (PAUSED por defecto)
-│   ├── mcp_google_business_profile/      # Google Business Profile Local Posts (dry_run=True por defecto)
-│   ├── mcp_tiktok_ads/                   # TikTok Marketing API v1.3 + Spark Ads (DISABLE por defecto)
-│   ├── mcp_tiktok_organic/               # TikTok Content Posting API v2 (subida multi-chunk a Inbox/Borradores)
-│   └── mcp_youtube/                      # YouTube Data API v3 Resumable Upload (private por defecto)
-├── crm/
-│   └── mcp_whatsapp_cloud/               # WhatsApp Cloud API oficial (dry_run=True por defecto, límites 16MB/5MB)
-├── networking/
-│   └── mcp_packet_tracer/                # Automatización Cisco Packet Tracer
-└── tests/                                # Suite de pruebas unitarias con httpx.MockTransport
-```
+## 1. Requisitos Previos
 
-## Cobertura Multiplataforma (Orgánico + Ads + CRM)
+* **Python:** 3.11 o superior.
+* **Gestor de entornos:** `uv` (`>= 0.5`).
+* **Java (JDK/JRE 11+):** Solo requerido para `networking/mcp_packet_tracer`.
 
-| Plataforma | Pauta (Ads) | Orgánico / Mensajería | Estado Seguro por Defecto |
-| :--- | :--- | :--- | :--- |
-| **Facebook / Instagram** | [mcp_meta_ads](marketing/mcp_meta_ads/SETUP.md) | [mcp_meta_organic](marketing/mcp_meta_organic/SETUP.md) | `PAUSED` / `published=False` / contenedor sin publicar |
-| **YouTube** | Vía Google Ads | [mcp_youtube](marketing/mcp_youtube/SETUP.md) | `privacyStatus="private"` |
-| **TikTok** | [mcp_tiktok_ads](marketing/mcp_tiktok_ads/SETUP.md) | [mcp_tiktok_organic](marketing/mcp_tiktok_organic/SETUP.md) | `DISABLE` / `INBOX_DRAFT` |
-| **Google** | [mcp_google_ads](marketing/mcp_google_ads/SETUP.md) | [mcp_google_business_profile](marketing/mcp_google_business_profile/SETUP.md) | `PAUSED` / `dry_run=True` |
-| **WhatsApp** | Click-to-WhatsApp vía Meta Ads | [mcp_whatsapp_cloud](crm/mcp_whatsapp_cloud/SETUP.md) | `dry_run=True` |
+---
 
-## Operación Multi-Cliente (Agencia) y Uso Personal
-
-1. **Uso personal / comunidad:** crea `.env` a partir de `.env.example` dentro del servidor MCP que necesites y omite `client_id`.
-2. **Operación multi-cliente:** crea `.env.<client_id>` (por ejemplo `.env.cliente_acme`, ya bloqueado por `.gitignore`) dentro de cada servidor MCP y pasa `client_id="cliente_acme"` en las herramientas.
-   * `shared/mcp_common.py` carga cada perfil con `dotenv_values()` en un diccionario aislado por llamada (nunca muta `os.environ`) y los clientes OAuth2 mantienen cachés de token separados por `client_id`.
-   * Cada servidor expone `*_list_profiles()` para consultar perfiles configurados sin exponer secretos.
-3. **Integración con `video_pipeline`:** todas las herramientas `*_from_manifest` validan `schema_version == "1.0"`, coincidencia estricta de `client_id`, `allowed_platforms`, `preflight_passed`, rutas confinadas y `sha256` antes de subir archivos.
-4. **Compactado automático de respuestas (ahorro de tokens):** las consultas de listados e insights en los MCPs de Ads aplican `compact_records` / `strip_empty_fields` desde `shared/mcp_common.py`, eliminando campos vacíos y acotando listas grandes (`truncated`, `returned`, `total`) para no saturar el contexto del agente.
-
-## Instalación y Pruebas Locales
+## 2. Inicio Rápido (Quickstart)
 
 ```bash
-# Instalar un servidor específico
+# 1. Seleccionar un servidor MCP y crear su archivo de entorno local (ignorado por Git)
 cd marketing/mcp_youtube
 cp .env.example .env
+
+# 2. Instalar el entorno aislado reproducible desde uv.lock
 uv sync
 
-# Ejecutar la suite completa de tests (100% offline con mocks HTTP)
+# 3. Volver a la raíz y validar formato, linting y suite completa de pruebas offline
 cd ../..
+uv run --with ruff ruff format --check shared tests crm marketing networking
+uv run --with ruff ruff check shared tests crm marketing networking
 uv run --with pytest --with httpx --with python-dotenv --with mcp pytest -v tests
 ```
 
-## Principios de Seguridad Operativa
+---
 
-Consulta el estándar completo en [SECURITY.md](SECURITY.md): cero secretos en Git, autenticación exclusivamente por cabeceras HTTP y creación de recursos siempre en estado no público / no facturable.
+## 3. Comandos Principales
+
+| Tarea | Comando | Descripción |
+| :--- | :--- | :--- |
+| **Instalar un servidor MCP** | `uv sync --directory <dominio>/mcp_<servicio>` | Crea `.venv` aislado del servidor a partir de su `pyproject.toml` y `uv.lock`. |
+| **Pruebas unitarias (offline)** | `uv run --with pytest --with httpx --with python-dotenv --with mcp pytest -v tests` | Ejecuta las 17 pruebas unitarias y de gobernanza arquitectónica (con `httpx.MockTransport` y sin llamadas de red). |
+| **Linter (Ruff)** | `uv run --with ruff ruff check shared tests crm marketing networking` | Verifica reglas estáticas definidas en `pyproject.toml` raíz. |
+| **Formato (Ruff)** | `uv run --with ruff ruff format --check shared tests crm marketing networking` | Comprueba formato uniforme en todos los servidores, `shared/` y `tests/`. |
+
+---
+
+## 4. Catálogo de Servidores MCP
+
+| Dominio | Plataforma / Servicio | Pauta (Ads) | Orgánico / Operativo | Estado Seguro por Defecto |
+| :--- | :--- | :--- | :--- | :--- |
+| **marketing** | Facebook / Instagram | [mcp_meta_ads](marketing/mcp_meta_ads/SETUP.md) | [mcp_meta_organic](marketing/mcp_meta_organic/SETUP.md) | `PAUSED` / `published=False` / contenedor sin publicar |
+| **marketing** | YouTube | Vía Google Ads | [mcp_youtube](marketing/mcp_youtube/SETUP.md) | `privacyStatus="private"` |
+| **marketing** | TikTok | [mcp_tiktok_ads](marketing/mcp_tiktok_ads/SETUP.md) | [mcp_tiktok_organic](marketing/mcp_tiktok_organic/SETUP.md) | `DISABLE` / `INBOX_DRAFT` |
+| **marketing** | Google | [mcp_google_ads](marketing/mcp_google_ads/SETUP.md) | [mcp_google_business_profile](marketing/mcp_google_business_profile/SETUP.md) | `PAUSED` / `dry_run=True` |
+| **crm** | WhatsApp | Click-to-WhatsApp vía Meta Ads | [mcp_whatsapp_cloud](crm/mcp_whatsapp_cloud/SETUP.md) | `dry_run=True` |
+| **networking** | Cisco Packet Tracer | — | [mcp_packet_tracer](networking/mcp_packet_tracer/SETUP.md) | Operación local IPC en topología activa |
+
+---
+
+## 5. Estructura del Repositorio
+
+```text
+MCPs/
+├── .github/workflows/ci.yml              # CI multi-SO (Linux/Windows): auditoría de secretos, Ruff y pytest
+├── .gitignore                            # Bloqueo estricto de secretos (.env, .env.*, keys)
+├── pyproject.toml                        # Configuración raíz de Ruff y pytest para todo el monorepo
+├── LICENSE                               # MIT
+├── SECURITY.md                           # Estándar obligatorio de seguridad para todos los MCPs
+├── README.md                             # Guía de entrada y referencia rápida
+├── docs/                                 # Documentación técnica modular Docs-as-Code
+│   ├── 00-indice-general.md
+│   ├── 01-arquitectura/
+│   │   └── 01-arquitectura-y-seguridad.md
+│   ├── 02-contratos/
+│   │   └── 01-contrato-delivery-manifest.md
+│   └── 03-guia-desarrollo/
+│       └── 01-crear-nuevo-mcp.md
+├── shared/
+│   ├── mcp_common.py                     # Aislamiento multi-cliente (.env.<client_id>), validador SHA-256 y compactación
+│   └── http_utils.py                     # Parseo JSON seguro, resumen de perfiles, require_env_value y GoogleOAuthTokenCache
+├── marketing/                            # 7 servidores MCP (Meta, Google, TikTok, YouTube)
+├── crm/                                  # 1 servidor MCP (WhatsApp Cloud)
+├── networking/                           # 1 servidor MCP (Cisco Packet Tracer)
+└── tests/                                # Suite de pruebas unitarias offline con httpx.MockTransport
+```
+
+---
+
+## 6. Documentación Técnica Detallada (Docs-as-Code)
+
+Consulta el catálogo maestro:
+* [Documentación Técnica Completa](docs/00-indice-general.md)
+
+Módulos cubiertos:
+1. [01 — Arquitectura y Seguridad](docs/01-arquitectura/01-arquitectura-y-seguridad.md): Fronteras del monorepo, `shared/mcp_common.py`, aislamiento `.env.<client_id>` y CI.
+2. [02 — Contrato `delivery_manifest.json` v1.0](docs/02-contratos/01-contrato-delivery-manifest.md): Validaciones SHA-256, bloqueo multi-cliente y soporte de carruseles desde `video_pipeline`.
+3. [03 — Guía para Crear un Nuevo Servidor MCP](docs/03-guia-desarrollo/01-crear-nuevo-mcp.md): Plantilla estándar, patrón de pruebas offline y checklist de seguridad.
+
+---
+
+## 7. Seguridad y Licencia
+
+* **Seguridad de Secretos:** Consulta [SECURITY.md](SECURITY.md). Nunca se versionan archivos `.env` ni credenciales reales; los perfiles de cliente se aíslan en `<dominio>/<mcp>/.env.<client_id>` (bloqueados por `.gitignore` y auditados en CI).
+* **Licencia:** [MIT](LICENSE).

@@ -14,8 +14,12 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    build_profiles_summary,
+    parse_json_response,
+    require_env_value,
+)
 from shared.mcp_common import (  # noqa: E402
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
@@ -33,11 +37,7 @@ def _env_map(client_id: str | None = None) -> dict[str, str]:
 
 
 def _get_token(env: dict[str, str], client_id: str | None = None) -> str:
-    token = env.get("TIKTOK_ACCESS_TOKEN", "").strip()
-    if not token:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"Falta TIKTOK_ACCESS_TOKEN en {BASE_DIR / label}.")
-    return token
+    return require_env_value(env, "TIKTOK_ACCESS_TOKEN", base_dir=BASE_DIR, client_id=client_id)
 
 
 def _resolve_advertiser(
@@ -46,11 +46,14 @@ def _resolve_advertiser(
     env: dict[str, str],
     client_id: str | None = None,
 ) -> str:
-    adv = (advertiser_id or env.get("TIKTOK_ADVERTISER_ID", "")).strip()
-    if not adv:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"advertiser_id requerido (o configura TIKTOK_ADVERTISER_ID en {BASE_DIR / label}).")
-    return adv
+    return require_env_value(
+        env,
+        "TIKTOK_ADVERTISER_ID",
+        base_dir=BASE_DIR,
+        client_id=client_id,
+        override=advertiser_id,
+        param_name="advertiser_id",
+    )
 
 
 async def _tt_request(
@@ -81,10 +84,7 @@ async def _tt_request(
             data=data,
             files=files,
         )
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
 
     if resp.status_code >= 400 or payload.get("code", 0) != 0:
         raise RuntimeError(
@@ -96,10 +96,7 @@ async def _tt_request(
 @mcp.tool()
 async def tiktok_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin exponer secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()
@@ -295,7 +292,7 @@ async def tiktok_create_ad(
     video_id: str | None = None,
     tiktok_item_id: str | None = None,
     identity_id: str | None = None,
-    identity_type: str = "TT_USER",
+    identity_type: str | None = None,
     call_to_action: str = "ORDER_NOW",
     operation_status: str = "DISABLE",
     advertiser_id: str | None = None,
@@ -323,7 +320,9 @@ async def tiktok_create_ad(
         ident = (identity_id or env.get("TIKTOK_IDENTITY_ID", "")).strip()
         if ident:
             creative["identity_id"] = ident
-            creative["identity_type"] = identity_type
+            creative["identity_type"] = (
+                identity_type or env.get("TIKTOK_IDENTITY_TYPE", "TT_USER")
+            ).strip() or "TT_USER"
 
     return await _tt_request(
         "POST",

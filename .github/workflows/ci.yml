@@ -1,18 +1,33 @@
-name: CI — MCPs Security & Tests
+name: CI — MCPs Security, Lint & Tests
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  security-and-tests:
-    runs-on: ubuntu-latest
+  security-lint-and-tests:
+    name: Security, Ruff & Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Security audit — block tracked .env files
+        shell: bash
         run: |
           if git ls-tree -r --name-only HEAD | grep -E '(^|/)\.env($|\.(?!example))'; then
             echo "ERROR: Archivo .env real versionado en Git."
@@ -20,6 +35,7 @@ jobs:
           fi
 
       - name: Security audit — scan for leaked tokens
+        shell: bash
         run: |
           if git grep -n -E 'EAAV|EAAG|AIza|GOCSPX-|ghp_|github_pat_|sk-' HEAD -- ':!*.jar' ':!*.class' ':!*.pta' ':!uv.lock' ':!SECURITY.md' ':!.github/workflows/ci.yml'; then
             echo "ERROR: Posible secreto detectado en el historial de Git."
@@ -31,10 +47,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install pytest httpx python-dotenv mcp
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
 
-      - name: Run unit tests
-        run: pytest -v tests
+      - name: Check formatting (Ruff)
+        run: uv run --with ruff ruff format --check shared tests crm marketing networking
+
+      - name: Lint codebase (Ruff)
+        run: uv run --with ruff ruff check shared tests crm marketing networking
+
+      - name: Run unit tests (pytest)
+        run: uv run --with pytest --with httpx --with python-dotenv --with mcp pytest -v tests

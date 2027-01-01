@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -14,20 +13,30 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    GoogleOAuthTokenCache,
+    build_profiles_summary,
+    parse_json_response,
+)
 from shared.mcp_common import (  # noqa: E402
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
 )
 
-OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GBP_ACCOUNTS_BASE = "https://mybusinessaccountmanagement.googleapis.com/v1"
 GBP_POSTS_BASE = "https://mybusiness.googleapis.com/v4"
 
 mcp = MCPServer("google-business-profile")
 _HTTP_TRANSPORT: httpx.AsyncBaseTransport | None = None
 _token_cache: dict[str, dict[str, Any]] = {}
+_oauth = GoogleOAuthTokenCache(
+    service_name="Google Business Profile",
+    client_id_key="GBP_CLIENT_ID",
+    client_secret_key="GBP_CLIENT_SECRET",
+    refresh_token_key="GBP_REFRESH_TOKEN",
+    cache=_token_cache,
+)
 
 
 def _env_map(client_id: str | None = None) -> dict[str, str]:
@@ -35,42 +44,9 @@ def _env_map(client_id: str | None = None) -> dict[str, str]:
 
 
 async def _get_access_token(env: dict[str, str], client_id: str | None = None) -> str:
-    cache_key = sanitize_client_id(client_id) or "__default__"
-    now = time.time()
-    cached = _token_cache.get(cache_key)
-    if cached and cached.get("access_token") and now < float(cached.get("expires_at", 0.0)) - 60:
-        return str(cached["access_token"])
-
-    oauth_cid = env.get("GBP_CLIENT_ID", "").strip()
-    oauth_sec = env.get("GBP_CLIENT_SECRET", "").strip()
-    refresh_tok = env.get("GBP_REFRESH_TOKEN", "").strip()
-    if not all([oauth_cid, oauth_sec, refresh_tok]):
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(
-            f"Faltan GBP_CLIENT_ID, GBP_CLIENT_SECRET o GBP_REFRESH_TOKEN en {BASE_DIR / label}."
-        )
-
-    async with httpx.AsyncClient(timeout=30.0, transport=_HTTP_TRANSPORT) as client:
-        resp = await client.post(
-            OAUTH_TOKEN_URL,
-            data={
-                "client_id": oauth_cid,
-                "client_secret": oauth_sec,
-                "refresh_token": refresh_tok,
-                "grant_type": "refresh_token",
-            },
-        )
-    payload = resp.json()
-    if resp.status_code >= 400 or "access_token" not in payload:
-        raise RuntimeError(
-            f"Error OAuth2 Google Business Profile ({resp.status_code}): {json.dumps(payload, ensure_ascii=False)}"
-        )
-
-    _token_cache[cache_key] = {
-        "access_token": str(payload["access_token"]),
-        "expires_at": now + float(payload.get("expires_in", 3500)),
-    }
-    return str(payload["access_token"])
+    return await _oauth.get_access_token(
+        env, base_dir=BASE_DIR, client_id=client_id, transport=_HTTP_TRANSPORT
+    )
 
 
 async def _gbp_request(
@@ -90,10 +66,7 @@ async def _gbp_request(
     }
     async with httpx.AsyncClient(timeout=timeout, transport=_HTTP_TRANSPORT) as client:
         resp = await client.request(method, url, headers=headers, json=json_body)
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
     if resp.status_code >= 400:
         raise RuntimeError(
             f"Google Business Profile API error ({resp.status_code}): {json.dumps(payload, ensure_ascii=False)}"
@@ -104,10 +77,7 @@ async def _gbp_request(
 @mcp.tool()
 async def gbp_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()
@@ -153,7 +123,9 @@ async def gbp_create_local_post(
         valid_ctas = {"BOOK", "ORDER", "SHOP", "LEARN_MORE", "SIGN_UP", "CALL"}
         cta_norm = cta_type.upper().strip()
         if cta_norm not in valid_ctas:
-            raise ValueError(f"cta_type inválido '{cta_type}'. Válidos: {', '.join(sorted(valid_ctas))}.")
+            raise ValueError(
+                f"cta_type inválido '{cta_type}'. Válidos: {', '.join(sorted(valid_ctas))}."
+            )
         body["callToAction"] = {
             "actionType": cta_norm,
             "url": cta_url.strip(),
@@ -197,9 +169,12 @@ async def gbp_prepare_post_from_manifest(
     )
     eff_client = sanitize_client_id(client_id) or sanitize_client_id(verified["client_id"] or None)
     copy_block: dict[str, Any] = verified["copy"]
-    summary = "\n\n".join(
-        p for p in [copy_block.get("title", ""), copy_block.get("caption", "")] if p
-    ).strip() or verified["project_slug"]
+    summary = (
+        "\n\n".join(
+            p for p in [copy_block.get("title", ""), copy_block.get("caption", "")] if p
+        ).strip()
+        or verified["project_slug"]
+    )
 
     post_res = await gbp_create_local_post(
         summary=summary,

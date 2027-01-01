@@ -13,8 +13,12 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    build_profiles_summary,
+    parse_json_response,
+    require_env_value,
+)
 from shared.mcp_common import (  # noqa: E402
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
@@ -32,11 +36,9 @@ def _env_map(client_id: str | None = None) -> dict[str, str]:
 
 
 def _get_token(env: dict[str, str], client_id: str | None = None) -> str:
-    token = env.get("TIKTOK_ORGANIC_ACCESS_TOKEN", "").strip()
-    if not token:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"TIKTOK_ORGANIC_ACCESS_TOKEN no configurado en {BASE_DIR / label}.")
-    return token
+    return require_env_value(
+        env, "TIKTOK_ORGANIC_ACCESS_TOKEN", base_dir=BASE_DIR, client_id=client_id
+    )
 
 
 async def _tt_api_request(
@@ -56,10 +58,7 @@ async def _tt_api_request(
     url = f"{TIKTOK_API_BASE}/{endpoint.lstrip('/')}"
     async with httpx.AsyncClient(timeout=timeout, transport=_HTTP_TRANSPORT) as client:
         resp = await client.request(method, url, headers=headers, json=json_body or {})
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
 
     err = payload.get("error") or {}
     err_code = str(err.get("code") or "ok").lower()
@@ -73,10 +72,7 @@ async def _tt_api_request(
 @mcp.tool()
 async def tiktok_organic_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()

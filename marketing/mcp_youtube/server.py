@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -14,14 +13,17 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    GoogleOAuthTokenCache,
+    build_profiles_summary,
+    parse_json_response,
+)
 from shared.mcp_common import (  # noqa: E402
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
 )
 
-OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3"
 YOUTUBE_UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024
@@ -29,6 +31,13 @@ MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024
 mcp = MCPServer("youtube")
 _HTTP_TRANSPORT: httpx.AsyncBaseTransport | None = None
 _token_cache: dict[str, dict[str, Any]] = {}
+_oauth = GoogleOAuthTokenCache(
+    service_name="YouTube",
+    client_id_key="YOUTUBE_CLIENT_ID",
+    client_secret_key="YOUTUBE_CLIENT_SECRET",
+    refresh_token_key="YOUTUBE_REFRESH_TOKEN",
+    cache=_token_cache,
+)
 
 
 def _env_map(client_id: str | None = None) -> dict[str, str]:
@@ -36,43 +45,9 @@ def _env_map(client_id: str | None = None) -> dict[str, str]:
 
 
 async def _get_access_token(env: dict[str, str], client_id: str | None = None) -> str:
-    cache_key = sanitize_client_id(client_id) or "__default__"
-    now = time.time()
-    cached = _token_cache.get(cache_key)
-    if cached and cached.get("access_token") and now < float(cached.get("expires_at", 0.0)) - 60:
-        return str(cached["access_token"])
-
-    oauth_client_id = env.get("YOUTUBE_CLIENT_ID", "").strip()
-    oauth_client_secret = env.get("YOUTUBE_CLIENT_SECRET", "").strip()
-    refresh_token = env.get("YOUTUBE_REFRESH_TOKEN", "").strip()
-    if not all([oauth_client_id, oauth_client_secret, refresh_token]):
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(
-            "Faltan YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET o YOUTUBE_REFRESH_TOKEN en "
-            f"{BASE_DIR / label}."
-        )
-
-    async with httpx.AsyncClient(timeout=30.0, transport=_HTTP_TRANSPORT) as client:
-        resp = await client.post(
-            OAUTH_TOKEN_URL,
-            data={
-                "client_id": oauth_client_id,
-                "client_secret": oauth_client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-    payload = resp.json()
-    if resp.status_code >= 400 or "access_token" not in payload:
-        raise RuntimeError(
-            f"Error OAuth2 YouTube ({resp.status_code}): {json.dumps(payload, ensure_ascii=False)}"
-        )
-
-    _token_cache[cache_key] = {
-        "access_token": str(payload["access_token"]),
-        "expires_at": now + float(payload.get("expires_in", 3500)),
-    }
-    return str(payload["access_token"])
+    return await _oauth.get_access_token(
+        env, base_dir=BASE_DIR, client_id=client_id, transport=_HTTP_TRANSPORT
+    )
 
 
 async def _yt_request(
@@ -104,10 +79,7 @@ async def _yt_request(
         )
 
     if resp.status_code >= 400:
-        try:
-            err = resp.json()
-        except Exception:
-            err = {"status_code": resp.status_code, "text": resp.text}
+        err = parse_json_response(resp)
         raise RuntimeError(
             f"YouTube Data API error ({resp.status_code}): {json.dumps(err, ensure_ascii=False)}"
         )
@@ -117,10 +89,7 @@ async def _yt_request(
 @mcp.tool()
 async def youtube_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()

@@ -13,9 +13,13 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    build_profiles_summary,
+    parse_json_response,
+    require_env_value,
+)
 from shared.mcp_common import (  # noqa: E402
     compact_records,
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
@@ -35,11 +39,7 @@ def _graph_base(env: dict[str, str]) -> str:
 
 
 def _get_token(env: dict[str, str], client_id: str | None = None) -> str:
-    token = env.get("META_ACCESS_TOKEN", "").strip()
-    if not token:
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"META_ACCESS_TOKEN no configurado en {BASE_DIR / label}.")
-    return token
+    return require_env_value(env, "META_ACCESS_TOKEN", base_dir=BASE_DIR, client_id=client_id)
 
 
 def _resolve_account(ad_account_id: str | None = None, *, env: dict[str, str]) -> str:
@@ -74,10 +74,7 @@ async def _graph_request(
             data=data,
             files=files,
         )
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
 
     if resp.status_code >= 400 or "error" in payload:
         err = payload.get("error", payload)
@@ -90,10 +87,7 @@ async def _graph_request(
 @mcp.tool()
 async def meta_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin exponer secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()
@@ -352,10 +346,10 @@ async def meta_create_video_ad(
     adset_id: str,
     ad_name: str,
     video_id: str,
-    page_id: str,
     primary_text: str,
     headline: str,
     link_url: str,
+    page_id: str | None = None,
     thumbnail_image_hash: str | None = None,
     description: str = "",
     call_to_action: str = "ORDER_NOW",
@@ -380,8 +374,16 @@ async def meta_create_video_ad(
     if thumbnail_image_hash:
         video_data["image_hash"] = thumbnail_image_hash
 
+    resolved_page_id = require_env_value(
+        env,
+        "META_PAGE_ID",
+        base_dir=BASE_DIR,
+        client_id=client_id,
+        override=page_id,
+        param_name="page_id",
+    )
     story_spec: dict[str, Any] = {
-        "page_id": page_id,
+        "page_id": resolved_page_id,
         "video_data": video_data,
     }
     ig_id = (instagram_actor_id or env.get("META_IG_ACTOR_ID", "")).strip()

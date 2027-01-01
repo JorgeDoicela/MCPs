@@ -95,7 +95,11 @@ def test_whatsapp_cloud_manifest_upload_and_dry_run_default(tmp_path: Path, monk
 
     monkeypatch.setattr(wa_mod, "_HTTP_TRANSPORT", httpx.MockTransport(handler))
     m_path = _make_manifest(
-        tmp_path, client_id="acme", target_id="whatsapp_cloud", platform="whatsapp", media_type="video"
+        tmp_path,
+        client_id="acme",
+        target_id="whatsapp_cloud",
+        platform="whatsapp",
+        media_type="video",
     )
 
     up = asyncio.run(wa_mod.whatsapp_upload_from_manifest(str(m_path), client_id="acme"))
@@ -119,7 +123,9 @@ def test_whatsapp_cloud_manifest_upload_and_dry_run_default(tmp_path: Path, monk
     big_vid = tmp_path / "huge.mp4"
     big_vid.write_bytes(b"0" * (16 * 1024 * 1024 + 8))
     with pytest.raises(ValueError, match="16 MB"):
-        asyncio.run(wa_mod.whatsapp_upload_media(str(big_vid), media_type="video", client_id="acme"))
+        asyncio.run(
+            wa_mod.whatsapp_upload_media(str(big_vid), media_type="video", client_id="acme")
+        )
 
 
 def test_google_business_profile_manifest_dry_run_and_publish(tmp_path: Path, monkeypatch) -> None:
@@ -207,7 +213,10 @@ def test_tiktok_organic_inbox_draft_from_manifest(tmp_path: Path, monkeypatch) -
                 200,
                 json={
                     "error": {"code": "ok"},
-                    "data": {"publish_id": "v_multi", "upload_url": "https://open-upload.tiktokapis.com/u2"},
+                    "data": {
+                        "publish_id": "v_multi",
+                        "upload_url": "https://open-upload.tiktokapis.com/u2",
+                    },
                 },
             )
         if request.method == "PUT":
@@ -216,6 +225,8 @@ def test_tiktok_organic_inbox_draft_from_manifest(tmp_path: Path, monkeypatch) -
         return httpx.Response(200, json={"error": {"code": "ok"}, "data": {}})
 
     monkeypatch.setattr(tt_mod, "_HTTP_TRANSPORT", httpx.MockTransport(multi_handler))
-    res_multi = asyncio.run(tt_mod.tiktok_organic_upload_from_manifest(str(m_path), client_id="acme"))
+    res_multi = asyncio.run(
+        tt_mod.tiktok_organic_upload_from_manifest(str(m_path), client_id="acme")
+    )
     assert res_multi["upload"]["chunks_uploaded"] == 3
     assert chunks_seen == ["bytes 0-9/25", "bytes 10-19/25", "bytes 20-24/25"]

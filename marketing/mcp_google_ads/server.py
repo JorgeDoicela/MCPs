@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -15,21 +14,31 @@ REPO_ROOT = BASE_DIR.parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from shared.http_utils import (  # noqa: E402
+    GoogleOAuthTokenCache,
+    build_profiles_summary,
+    parse_json_response,
+    require_env_value,
+)
 from shared.mcp_common import (  # noqa: E402
     compact_records,
-    list_client_profiles,
     load_and_verify_manifest_deliverable,
     load_profile_env,
     sanitize_client_id,
 )
-
-OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 mcp = MCPServer("google-ads")
 _HTTP_TRANSPORT: httpx.AsyncBaseTransport | None = None
 
 # Caché OAuth2 estrictamente aislada por perfil de cliente (cero cruce de tokens)
 _token_cache: dict[str, dict[str, Any]] = {}
+_oauth = GoogleOAuthTokenCache(
+    service_name="Google Ads",
+    client_id_key="GOOGLE_ADS_CLIENT_ID",
+    client_secret_key="GOOGLE_ADS_CLIENT_SECRET",
+    refresh_token_key="GOOGLE_ADS_REFRESH_TOKEN",
+    cache=_token_cache,
+)
 
 
 def _env_map(client_id: str | None = None) -> dict[str, str]:
@@ -41,52 +50,22 @@ def _api_base(env: dict[str, str]) -> str:
     return f"https://googleads.googleapis.com/{version}"
 
 
-def _clean_cid(customer_id: str | None = None, *, env: dict[str, str], client_id: str | None = None) -> str:
+def _clean_cid(
+    customer_id: str | None = None, *, env: dict[str, str], client_id: str | None = None
+) -> str:
     cid = (customer_id or env.get("GOOGLE_ADS_CUSTOMER_ID", "")).replace("-", "").strip()
     if not cid:
         label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(f"customer_id requerido (configura GOOGLE_ADS_CUSTOMER_ID en {BASE_DIR / label}).")
+        raise ValueError(
+            f"customer_id requerido (configura GOOGLE_ADS_CUSTOMER_ID en {BASE_DIR / label})."
+        )
     return cid
 
 
 async def _get_access_token(env: dict[str, str], client_id: str | None = None) -> str:
-    cache_key = sanitize_client_id(client_id) or "__default__"
-    now = time.time()
-    cached = _token_cache.get(cache_key)
-    if cached and cached.get("access_token") and now < float(cached.get("expires_at", 0.0)) - 60:
-        return str(cached["access_token"])
-
-    oauth_client_id = env.get("GOOGLE_ADS_CLIENT_ID", "").strip()
-    oauth_client_secret = env.get("GOOGLE_ADS_CLIENT_SECRET", "").strip()
-    refresh_token = env.get("GOOGLE_ADS_REFRESH_TOKEN", "").strip()
-    if not all([oauth_client_id, oauth_client_secret, refresh_token]):
-        label = f".env.{client_id}" if client_id else ".env"
-        raise ValueError(
-            "Faltan GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET o GOOGLE_ADS_REFRESH_TOKEN en "
-            f"{BASE_DIR / label}."
-        )
-
-    async with httpx.AsyncClient(timeout=30.0, transport=_HTTP_TRANSPORT) as client:
-        resp = await client.post(
-            OAUTH_TOKEN_URL,
-            data={
-                "client_id": oauth_client_id,
-                "client_secret": oauth_client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-    payload = resp.json()
-    if resp.status_code >= 400 or "access_token" not in payload:
-        raise RuntimeError(
-            f"Error OAuth2 Google Ads ({resp.status_code}): {json.dumps(payload, ensure_ascii=False)}"
-        )
-
-    _token_cache[cache_key] = {
-        "access_token": str(payload["access_token"]),
-        "expires_at": now + float(payload.get("expires_in", 3500)),
-    }
-    return str(payload["access_token"])
+    return await _oauth.get_access_token(
+        env, base_dir=BASE_DIR, client_id=client_id, transport=_HTTP_TRANSPORT
+    )
 
 
 async def _ads_request(
@@ -99,10 +78,9 @@ async def _ads_request(
 ) -> Any:
     cid_profile = sanitize_client_id(client_id)
     env = _env_map(cid_profile)
-    dev_token = env.get("GOOGLE_ADS_DEVELOPER_TOKEN", "").strip()
-    if not dev_token:
-        label = f".env.{cid_profile}" if cid_profile else ".env"
-        raise ValueError(f"Falta GOOGLE_ADS_DEVELOPER_TOKEN en {BASE_DIR / label}.")
+    dev_token = require_env_value(
+        env, "GOOGLE_ADS_DEVELOPER_TOKEN", base_dir=BASE_DIR, client_id=cid_profile
+    )
 
     access_token = await _get_access_token(env, cid_profile)
     headers: dict[str, str] = {
@@ -118,10 +96,7 @@ async def _ads_request(
     async with httpx.AsyncClient(timeout=timeout, transport=_HTTP_TRANSPORT) as client:
         resp = await client.request(method, url, headers=headers, json=json_body)
 
-    try:
-        payload = resp.json()
-    except Exception:
-        payload = {"status_code": resp.status_code, "text": resp.text}
+    payload = parse_json_response(resp)
 
     if resp.status_code >= 400:
         raise RuntimeError(
@@ -133,10 +108,7 @@ async def _ads_request(
 @mcp.tool()
 async def google_ads_list_profiles() -> dict[str, Any]:
     """Lista los perfiles multi-cliente (`.env.<client_id>`) configurados localmente (sin exponer secretos)."""
-    return {
-        "has_default_env": (BASE_DIR / ".env").is_file(),
-        "client_profiles": list_client_profiles(BASE_DIR),
-    }
+    return build_profiles_summary(BASE_DIR)
 
 
 @mcp.tool()

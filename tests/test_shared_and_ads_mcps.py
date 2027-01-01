@@ -90,9 +90,7 @@ def _make_manifest(
 
 def test_shared_multi_client_isolation_and_profile_listing(tmp_path: Path) -> None:
     (tmp_path / ".env.example").write_text("TOKEN=placeholder\n", encoding="utf-8")
-    (tmp_path / ".env.client_a").write_text(
-        "TOKEN=tok_a\nONLY_IN_A=secret_a\n", encoding="utf-8"
-    )
+    (tmp_path / ".env.client_a").write_text("TOKEN=tok_a\nONLY_IN_A=secret_a\n", encoding="utf-8")
     (tmp_path / ".env.client_b").write_text("TOKEN=tok_b\n", encoding="utf-8")
 
     assert list_client_profiles(tmp_path) == ["client_a", "client_b"]
@@ -111,17 +109,23 @@ def test_shared_multi_client_isolation_and_profile_listing(tmp_path: Path) -> No
 
 def test_shared_manifest_blocks_client_mismatch_and_tampering(tmp_path: Path) -> None:
     m_path = _make_manifest(tmp_path, client_id="acme")
-    ok = load_and_verify_manifest_deliverable(m_path, target_id="instagram_reels", expected_client_id="acme")
+    ok = load_and_verify_manifest_deliverable(
+        m_path, target_id="instagram_reels", expected_client_id="acme"
+    )
     assert ok["client_id"] == "acme"
 
     with pytest.raises(ValueError, match="Bloqueo de seguridad multi-cliente"):
-        load_and_verify_manifest_deliverable(m_path, target_id="instagram_reels", expected_client_id="otro")
+        load_and_verify_manifest_deliverable(
+            m_path, target_id="instagram_reels", expected_client_id="otro"
+        )
 
     # Alterar el archivo del entregable -> debe fallar por SHA-256
     asset = ok["file_path"]
     asset.write_bytes(b"deterministic-media-payload-9999999999")
     with pytest.raises(ValueError, match="SHA-256"):
-        load_and_verify_manifest_deliverable(m_path, target_id="instagram_reels", expected_client_id="acme")
+        load_and_verify_manifest_deliverable(
+            m_path, target_id="instagram_reels", expected_client_id="acme"
+        )
 
     # Bloqueo de plataforma incompatible (ej. entregable instagram sobre google)
     with pytest.raises(ValueError, match="compatible"):
@@ -163,7 +167,9 @@ def test_meta_ads_multi_client_and_manifest_upload(tmp_path: Path, monkeypatch) 
     assert len(captured_requests) == 2
 
 
-def test_google_ads_per_client_oauth_isolation_and_manifest_image(tmp_path: Path, monkeypatch) -> None:
+def test_google_ads_per_client_oauth_isolation_and_manifest_image(
+    tmp_path: Path, monkeypatch
+) -> None:
     g_mod = _load_server_module("marketing/mcp_google_ads/server.py", "test_google_srv")
     (tmp_path / ".env.client_a").write_text(
         "GOOGLE_ADS_DEVELOPER_TOKEN=dev_a\nGOOGLE_ADS_CLIENT_ID=cid_a\n"
@@ -184,17 +190,21 @@ def test_google_ads_per_client_oauth_isolation_and_manifest_image(tmp_path: Path
             tok = "access_a" if "ref_a" in body else "access_b"
             return httpx.Response(200, json={"access_token": tok, "expires_in": 3600})
         if request.url.path.endswith("/assets:mutate"):
-            return httpx.Response(200, json={"results": [{"resourceName": "customers/1111111111/assets/55"}]})
+            return httpx.Response(
+                200, json={"results": [{"resourceName": "customers/1111111111/assets/55"}]}
+            )
         return httpx.Response(200, json={"resourceNames": ["customers/2222222222"]})
 
     monkeypatch.setattr(g_mod, "_HTTP_TRANSPORT", httpx.MockTransport(handler))
 
     m_path = _make_manifest(
-        tmp_path, client_id="client_a", media_type="image", target_id="google_ads", platform="google"
+        tmp_path,
+        client_id="client_a",
+        media_type="image",
+        target_id="google_ads",
+        platform="google",
     )
-    res_a = asyncio.run(
-        g_mod.google_ads_upload_from_manifest(str(m_path), client_id="client_a")
-    )
+    res_a = asyncio.run(g_mod.google_ads_upload_from_manifest(str(m_path), client_id="client_a"))
     assert res_a["upload"]["result"]["results"][0]["resourceName"].endswith("/assets/55")
 
     res_b = asyncio.run(g_mod.google_ads_account_summary(client_id="client_b"))
@@ -215,7 +225,9 @@ def test_tiktok_ads_manifest_upload_uses_header_auth(tmp_path: Path, monkeypatch
         return httpx.Response(200, json={"code": 0, "data": [{"video_id": "tt_vid_42"}]})
 
     monkeypatch.setattr(tt_mod, "_HTTP_TRANSPORT", httpx.MockTransport(handler))
-    m_path = _make_manifest(tmp_path, client_id="acme", media_type="video", target_id="tiktok", platform="tiktok")
+    m_path = _make_manifest(
+        tmp_path, client_id="acme", media_type="video", target_id="tiktok", platform="tiktok"
+    )
 
     res = asyncio.run(tt_mod.tiktok_upload_from_manifest(str(m_path), client_id="acme"))
     assert res["client_id"] == "acme"

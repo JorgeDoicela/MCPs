@@ -186,7 +186,9 @@ def load_and_verify_manifest_deliverable(
         matches.append(item)
 
     if not matches:
-        available = [f"{i.get('id')} ({i.get('target_id')})" for i in raw_items if isinstance(i, dict)]
+        available = [
+            f"{i.get('id')} ({i.get('target_id')})" for i in raw_items if isinstance(i, dict)
+        ]
         raise ValueError(
             f"No se encontró un entregable compatible (id={deliverable_id}, target={target_id}, "
             f"platform={platform}, allowed_platforms={allowed_platforms}). "
